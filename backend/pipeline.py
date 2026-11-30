@@ -89,12 +89,18 @@ def parse_money(value):
     """Turn '1,234.50', '₱1,234.50' or '(1,234.50)' into a float."""
     if is_null(value):
         return None
-    text = value.strip().replace("₱", "").replace(",", "")
-    text = text.replace("(", "").replace(")", "")
+    text = value.strip().replace("₱", "").replace(",", "").strip()
+    # Accounting notation: (1,234.50) is a negative amount. These rows are
+    # small reversals (about 5% of the unit's usual month), so they are kept
+    # as negatives and net off against the totals rather than being dropped.
+    negative = text.startswith("(") and text.endswith(")")
+    if negative:
+        text = text[1:-1]
     try:
-        return float(text)
+        amount = float(text)
     except ValueError:
         return None
+    return -amount if negative else amount
 
 
 def parse_date(value):
