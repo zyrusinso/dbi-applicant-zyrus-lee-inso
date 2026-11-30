@@ -114,8 +114,17 @@ def parse_date(value):
         return date(year, month, day)
     match = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text)
     if match:
-        day, month, year = (int(g) for g in match.groups())
-        return date(year, month, day)
+        # This feed mixes DD/MM/YYYY ("01/05/2024" = 1 May) and MM/DD/YYYY
+        # ("06/01/2024" = 1 June). Reading everything as DD/MM put June and
+        # December into January. A report month is always dated the 1st, so
+        # the part that is 1 is the day. If neither is 1 the value is
+        # genuinely ambiguous and is rejected rather than guessed.
+        first, second, year = (int(g) for g in match.groups())
+        if first == 1:
+            return date(year, second, 1)
+        if second == 1:
+            return date(year, first, 1)
+        return None
     try:
         return datetime.strptime(text, "%b %Y").date()  # "Jan 2024"
     except ValueError:
