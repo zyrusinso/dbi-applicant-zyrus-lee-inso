@@ -151,6 +151,27 @@ def parse_date(value):
         return None
 
 
+def parse_floor_area(value):
+    """A floor area must be positive. T-1121 reports -45.0 sqm and T-1221
+    0.0 sqm in every month; both are impossible, so they become NULL rather
+    than a guess (-45 might be a sign slip, but nothing confirms it)."""
+    area = parse_money(value)
+    return area if area is not None and area > 0 else None
+
+
+def fill_floor_areas(rows):
+    """A unit's floor area is the same in every month of this feed. Fill the
+    odd month exported as N/A / blank from that unit's other months."""
+    areas = {}
+    for row in rows:
+        if row["floor_area_sqm"] is not None:
+            areas.setdefault(row["tenant_code"], row["floor_area_sqm"])
+    for row in rows:
+        if row["floor_area_sqm"] is None:
+            row["floor_area_sqm"] = areas.get(row["tenant_code"])
+    return rows
+
+
 def unit_key(row):
     return normalise(row["mall"], MALLS, "mall"), row["unit_no"].strip().upper()
 
@@ -227,10 +248,10 @@ def clean_rows(raw_rows):
             "category": normalise(row["category"], CATEGORIES, "category"),
             "report_month": month.isoformat()[:7],
             "gross_sales": sales,
-            "floor_area_sqm": parse_money(row["floor_area_sqm"]),
+            "floor_area_sqm": parse_floor_area(row["floor_area_sqm"]),
         }
 
-    return list(cleaned.values()), rejected
+    return fill_floor_areas(list(cleaned.values())), rejected
 
 
 def load(rows):
