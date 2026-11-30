@@ -133,7 +133,9 @@ def clean_rows(raw_rows):
         seen.add(key)
 
         sales = parse_money(row["gross_sales"])
-        if not sales:
+        # `if not sales` also threw away genuine 0.00 months (T-1211 reports
+        # zero for Feb and Mar 2025). Only a missing value is "no sales".
+        if sales is None:
             rejected["no_sales"] += 1
             continue
 
