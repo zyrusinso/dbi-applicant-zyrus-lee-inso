@@ -62,6 +62,7 @@ CREATE TABLE sales (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_code     TEXT,
     tenant_name     TEXT,
+    unit_no         TEXT,
     mall            TEXT,
     category        TEXT,
     report_month    TEXT,
@@ -142,13 +143,41 @@ def parse_date(value):
         return None
 
 
+def unit_key(row):
+    return normalise(row["mall"], MALLS, "mall"), row["unit_no"].strip().upper()
+
+
+def build_unit_codes(raw_rows):
+    """(mall, unit_no) -> tenant code, from the rows that do carry a code.
+    Each unit maps to exactly one code in this feed; a conflict would mean
+    that assumption no longer holds, so fail loudly."""
+    codes = {}
+    for row in raw_rows:
+        code = parse_tenant_code(row["tenant_code"])
+        if code is None:
+            continue
+        key = unit_key(row)
+        if codes.setdefault(key, code) != code:
+            raise ValueError(f"unit {key} has two codes: {codes[key]}, {code}")
+    return codes
+
+
 def clean_rows(raw_rows):
     cleaned = []
     seen = set()
-    rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0, "out_of_period": 0}
+    rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0,
+                "out_of_period": 0, "no_tenant_code": 0}
+    unit_codes = build_unit_codes(raw_rows)
 
     for row in raw_rows:
-        code = parse_tenant_code(row["tenant_code"])
+        # 20 rows have a blank tenant code but a mall + unit_no that every
+        # other month ties to one code. They were loaded with a NULL code,
+        # dropping out of per-tenant numbers; recover the code from the unit.
+        code = (parse_tenant_code(row["tenant_code"])
+                or unit_codes.get(unit_key(row)))
+        if code is None:
+            rejected["no_tenant_code"] += 1
+            continue
         key = (code, row["report_month"])
         if key in seen:
             rejected["duplicate"] += 1
@@ -173,6 +202,7 @@ def clean_rows(raw_rows):
         cleaned.append({
             "tenant_code": code,
             "tenant_name": row["tenant_name"].strip(),
+            "unit_no": row["unit_no"].strip().upper(),
             "mall": normalise(row["mall"], MALLS, "mall"),
             "category": normalise(row["category"], CATEGORIES, "category"),
             "report_month": month.isoformat()[:7],
@@ -188,9 +218,9 @@ def load(rows):
     conn.executescript(SCHEMA)
     conn.executemany(
         """INSERT INTO sales
-           (tenant_code, tenant_name, mall, category, report_month,
+           (tenant_code, tenant_name, unit_no, mall, category, report_month,
             gross_sales, floor_area_sqm)
-           VALUES (:tenant_code, :tenant_name, :mall, :category,
+           VALUES (:tenant_code, :tenant_name, :unit_no, :mall, :category,
                    :report_month, :gross_sales, :floor_area_sqm)""",
         rows,
     )
