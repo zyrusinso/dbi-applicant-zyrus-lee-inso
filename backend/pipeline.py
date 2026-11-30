@@ -99,6 +99,15 @@ def is_null(value):
     return value.strip() in NULLS
 
 
+def fix_mojibake(text):
+    """'PiÃ±a' is UTF-8 'Piña' that was decoded as Latin-1 somewhere upstream.
+    Reverse that when it round-trips cleanly; leave anything else alone."""
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 def parse_tenant_code(value):
     """'T-1052', 't-1052', 'T1052' and '1052' are the same lease unit."""
     match = re.fullmatch(r"[Tt]?-?(\d+)", value.strip())
@@ -242,7 +251,7 @@ def clean_rows(raw_rows):
         cleaned[key] = {
             "record_id": record_id,
             "tenant_code": code,
-            "tenant_name": row["tenant_name"].strip(),
+            "tenant_name": fix_mojibake(row["tenant_name"].strip()),
             "unit_no": row["unit_no"].strip().upper(),
             "mall": normalise(row["mall"], MALLS, "mall"),
             "category": normalise(row["category"], CATEGORIES, "category"),
