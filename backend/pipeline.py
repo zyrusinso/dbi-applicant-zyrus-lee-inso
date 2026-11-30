@@ -45,8 +45,11 @@ CATEGORIES = {
 
 NULLS = {"", "N/A", "n/a", "NULL", "-", "#N/A", "none"}
 
+# The table is rebuilt on every run. With CREATE IF NOT EXISTS + INSERT, a
+# second run appended a full second copy of the data and doubled every total.
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS sales (
+DROP TABLE IF EXISTS sales;
+CREATE TABLE sales (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_code     TEXT,
     tenant_name     TEXT,
