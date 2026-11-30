@@ -10,7 +10,7 @@ numbers. The numbers are wrong.
 import csv
 import re
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from db import get_conn
@@ -116,7 +116,10 @@ def parse_date(value):
     if match:
         day, month, year = (int(g) for g in match.groups())
         return date(year, month, day)
-    return None
+    try:
+        return datetime.strptime(text, "%b %Y").date()  # "Jan 2024"
+    except ValueError:
+        return None
 
 
 def clean_rows(raw_rows):
@@ -140,13 +143,16 @@ def clean_rows(raw_rows):
             continue
 
         month = parse_date(row["report_month"])
+        if month is None:
+            rejected["bad_date"] += 1
+            continue
 
         cleaned.append({
             "tenant_code": code,
             "tenant_name": row["tenant_name"].strip(),
             "mall": normalise(row["mall"], MALLS, "mall"),
             "category": normalise(row["category"], CATEGORIES, "category"),
-            "report_month": month.isoformat()[:7] if month else None,
+            "report_month": month.isoformat()[:7],
             "gross_sales": sales,
             "floor_area_sqm": parse_money(row["floor_area_sqm"]),
         })
