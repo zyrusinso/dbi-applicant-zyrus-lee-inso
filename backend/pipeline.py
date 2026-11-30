@@ -17,6 +17,11 @@ from db import get_conn
 
 RAW_CSV = Path(__file__).parent.parent / "data" / "tenant_sales_raw.csv"
 
+# The export covers Jan 2024 - Dec 2025. Five rows (record ids ending in "F")
+# are dated March 2027, a month that had not happened when this was exported.
+PERIOD_START = date(2024, 1, 1)
+PERIOD_END = date(2025, 12, 1)
+
 # Keys are lower-cased, whitespace-collapsed spellings (see _key). The raw feed
 # has every mall in several casings ("SM MALL OF ASIA", "SM North Edsa ", ...),
 # which an exact-match lookup let straight through as extra malls.
@@ -134,7 +139,7 @@ def parse_date(value):
 def clean_rows(raw_rows):
     cleaned = []
     seen = set()
-    rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0}
+    rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0, "out_of_period": 0}
 
     for row in raw_rows:
         code = row["tenant_code"].strip()
@@ -154,6 +159,9 @@ def clean_rows(raw_rows):
         month = parse_date(row["report_month"])
         if month is None:
             rejected["bad_date"] += 1
+            continue
+        if not PERIOD_START <= month <= PERIOD_END:
+            rejected["out_of_period"] += 1
             continue
 
         cleaned.append({
