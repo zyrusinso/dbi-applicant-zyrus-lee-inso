@@ -22,6 +22,12 @@ RAW_CSV = Path(__file__).parent.parent / "data" / "tenant_sales_raw.csv"
 PERIOD_START = date(2024, 1, 1)
 PERIOD_END = date(2025, 12, 1)
 
+# Sanity ceiling for one unit's monthly sales. The largest plausible month in
+# the feed is ~P7.6M; R00139 (T-1021, Jul 2025) says P2.6B, ~770x that unit's
+# median, which on its own made Mang Inasal the "top tenant". It looks like a
+# misplaced decimal, but we don't know which, so it is rejected, not rescaled.
+MAX_MONTHLY_SALES = 100_000_000
+
 # Keys are lower-cased, whitespace-collapsed spellings (see _key). The raw feed
 # has every mall in several casings ("SM MALL OF ASIA", "SM North Edsa ", ...),
 # which an exact-match lookup let straight through as extra malls.
@@ -167,7 +173,8 @@ def build_unit_codes(raw_rows):
 def clean_rows(raw_rows):
     cleaned = {}
     rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0,
-                "out_of_period": 0, "no_tenant_code": 0}
+                "out_of_period": 0, "no_tenant_code": 0,
+                "implausible_sales": 0}
     unit_codes = build_unit_codes(raw_rows)
 
     for row in raw_rows:
@@ -184,6 +191,9 @@ def clean_rows(raw_rows):
         # zero for Feb and Mar 2025). Only a missing value is "no sales".
         if sales is None:
             rejected["no_sales"] += 1
+            continue
+        if sales > MAX_MONTHLY_SALES:
+            rejected["implausible_sales"] += 1
             continue
 
         month = parse_date(row["report_month"])
