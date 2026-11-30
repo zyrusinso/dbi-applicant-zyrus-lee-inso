@@ -17,15 +17,18 @@ from db import get_conn
 
 RAW_CSV = Path(__file__).parent.parent / "data" / "tenant_sales_raw.csv"
 
+# Keys are lower-cased, whitespace-collapsed spellings (see _key). The raw feed
+# has every mall in several casings ("SM MALL OF ASIA", "SM North Edsa ", ...),
+# which an exact-match lookup let straight through as extra malls.
 MALLS = {
-    "SM North EDSA": "SM North EDSA",
-    "SM Nort EDSA": "SM North EDSA",
-    "SM Megamall": "SM Megamall",
-    "SM Mega Mall": "SM Megamall",
-    "SM Mall of Asia": "SM Mall of Asia",
-    "Mall of Asia": "SM Mall of Asia",
-    "SM Southmall": "SM Southmall",
-    "SM South Mall": "SM Southmall",
+    "sm north edsa": "SM North EDSA",
+    "sm nort edsa": "SM North EDSA",
+    "sm megamall": "SM Megamall",
+    "sm mega mall": "SM Megamall",
+    "sm mall of asia": "SM Mall of Asia",
+    "mall of asia": "SM Mall of Asia",
+    "sm southmall": "SM Southmall",
+    "sm south mall": "SM Southmall",
 }
 
 CATEGORIES = {
@@ -60,6 +63,21 @@ CREATE TABLE sales (
     floor_area_sqm  REAL
 );
 """
+
+
+def _key(value):
+    return " ".join(value.split()).lower()
+
+
+def normalise(value, mapping, field):
+    """Map a raw label onto its canonical value. Unknown labels raise rather
+    than pass through, so a new spelling cannot silently become a new mall."""
+    if is_null(value):
+        return None
+    try:
+        return mapping[_key(value)]
+    except KeyError:
+        raise ValueError(f"unknown {field}: {value!r} - add it to the mapping")
 
 
 def is_null(value):
@@ -117,7 +135,7 @@ def clean_rows(raw_rows):
         cleaned.append({
             "tenant_code": code,
             "tenant_name": row["tenant_name"].strip(),
-            "mall": MALLS.get(row["mall"].strip(), row["mall"].strip()),
+            "mall": normalise(row["mall"], MALLS, "mall"),
             "category": CATEGORIES.get(row["category"].strip(), row["category"].strip()),
             "report_month": month.isoformat()[:7] if month else None,
             "gross_sales": sales,
