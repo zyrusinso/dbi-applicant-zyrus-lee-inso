@@ -90,6 +90,12 @@ def is_null(value):
     return value.strip() in NULLS
 
 
+def parse_tenant_code(value):
+    """'T-1052', 't-1052', 'T1052' and '1052' are the same lease unit."""
+    match = re.fullmatch(r"[Tt]?-?(\d+)", value.strip())
+    return f"T-{match.group(1)}" if match else None
+
+
 def parse_money(value):
     """Turn '1,234.50', '₱1,234.50' or '(1,234.50)' into a float."""
     if is_null(value):
@@ -142,7 +148,7 @@ def clean_rows(raw_rows):
     rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0, "out_of_period": 0}
 
     for row in raw_rows:
-        code = row["tenant_code"].strip()
+        code = parse_tenant_code(row["tenant_code"])
         key = (code, row["report_month"])
         if key in seen:
             rejected["duplicate"] += 1
