@@ -4,8 +4,16 @@ Reads data/tenant_sales_raw.csv, cleans it, and loads it into SQLite.
 
     python pipeline.py
 
-Written in a hurry by someone who has since left. It runs and it produces
-numbers. The numbers are wrong.
+Known data issues deliberately left as they are:
+
+* 38 unit-months have no gross_sales (N/A, NULL, blank, ...). They are
+  rejected, not loaded as zero, so a total never silently counts a missing
+  report as a P0 month. Those unit-months are simply absent from the table.
+* 16 months are negative after parsing "(1,234.50)" as accounting notation.
+  They look like reversals/credit notes and are kept so totals net them off.
+* lease_start / lease_end / monthly_base_rent are not loaded. They are also
+  inconsistent with the sales (e.g. T-1223's lease ends Jan 2024 but it reports
+  sales to Dec 2025), so they should not be trusted without checking upstream.
 """
 import csv
 import re
