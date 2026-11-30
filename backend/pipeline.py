@@ -60,6 +60,7 @@ SCHEMA = """
 DROP TABLE IF EXISTS sales;
 CREATE TABLE sales (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id       TEXT,
     tenant_code     TEXT,
     tenant_name     TEXT,
     unit_no         TEXT,
@@ -67,7 +68,8 @@ CREATE TABLE sales (
     category        TEXT,
     report_month    TEXT,
     gross_sales     REAL,
-    floor_area_sqm  REAL
+    floor_area_sqm  REAL,
+    UNIQUE (tenant_code, report_month)
 );
 """
 
@@ -163,8 +165,7 @@ def build_unit_codes(raw_rows):
 
 
 def clean_rows(raw_rows):
-    cleaned = []
-    seen = set()
+    cleaned = {}
     rejected = {"duplicate": 0, "no_sales": 0, "bad_date": 0,
                 "out_of_period": 0, "no_tenant_code": 0}
     unit_codes = build_unit_codes(raw_rows)
@@ -178,12 +179,6 @@ def clean_rows(raw_rows):
         if code is None:
             rejected["no_tenant_code"] += 1
             continue
-        key = (code, row["report_month"])
-        if key in seen:
-            rejected["duplicate"] += 1
-            continue
-        seen.add(key)
-
         sales = parse_money(row["gross_sales"])
         # `if not sales` also threw away genuine 0.00 months (T-1211 reports
         # zero for Feb and Mar 2025). Only a missing value is "no sales".
@@ -199,7 +194,22 @@ def clean_rows(raw_rows):
             rejected["out_of_period"] += 1
             continue
 
-        cleaned.append({
+        # One row per lease unit per month. The old key was the raw
+        # report_month text, so "2024-03-01" and "2024/03/01" never matched.
+        # Two kinds of duplicate are in the feed:
+        #   * exact re-exports with the same record_id - drop the copy;
+        #   * an amended record (record_id with a "B" suffix, sales ~3% higher)
+        #     for the same unit-month. Judgment call: treat the suffixed record
+        #     as the later restatement and keep it over the original.
+        record_id = row["record_id"].strip()
+        key = (code, month)
+        if key in cleaned:
+            rejected["duplicate"] += 1
+            if record_id <= cleaned[key]["record_id"]:
+                continue
+
+        cleaned[key] = {
+            "record_id": record_id,
             "tenant_code": code,
             "tenant_name": row["tenant_name"].strip(),
             "unit_no": row["unit_no"].strip().upper(),
@@ -208,9 +218,9 @@ def clean_rows(raw_rows):
             "report_month": month.isoformat()[:7],
             "gross_sales": sales,
             "floor_area_sqm": parse_money(row["floor_area_sqm"]),
-        })
+        }
 
-    return cleaned, rejected
+    return list(cleaned.values()), rejected
 
 
 def load(rows):
@@ -218,9 +228,9 @@ def load(rows):
     conn.executescript(SCHEMA)
     conn.executemany(
         """INSERT INTO sales
-           (tenant_code, tenant_name, unit_no, mall, category, report_month,
+           (record_id, tenant_code, tenant_name, unit_no, mall, category, report_month,
             gross_sales, floor_area_sqm)
-           VALUES (:tenant_code, :tenant_name, :unit_no, :mall, :category,
+           VALUES (:record_id, :tenant_code, :tenant_name, :unit_no, :mall, :category,
                    :report_month, :gross_sales, :floor_area_sqm)""",
         rows,
     )
