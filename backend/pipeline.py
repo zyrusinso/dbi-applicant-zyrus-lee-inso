@@ -10,6 +10,7 @@ numbers. The numbers are wrong.
 import csv
 import re
 import sqlite3
+from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
@@ -181,6 +182,17 @@ def fill_floor_areas(rows):
     return rows
 
 
+def canonical_names(rows):
+    """Give every row of a lease unit the same tenant name: the spelling that
+    unit uses most often ("Starbucks" over "STARBUCKS" / "Starbucks Coffee")."""
+    counts = {}
+    for row in rows:
+        counts.setdefault(row["tenant_code"], Counter())[row["tenant_name"]] += 1
+    for row in rows:
+        row["tenant_name"] = counts[row["tenant_code"]].most_common(1)[0][0]
+    return rows
+
+
 def unit_key(row):
     return normalise(row["mall"], MALLS, "mall"), row["unit_no"].strip().upper()
 
@@ -260,7 +272,8 @@ def clean_rows(raw_rows):
             "floor_area_sqm": parse_floor_area(row["floor_area_sqm"]),
         }
 
-    return fill_floor_areas(list(cleaned.values())), rejected
+    rows = canonical_names(fill_floor_areas(list(cleaned.values())))
+    return rows, rejected
 
 
 def load(rows):
@@ -279,15 +292,18 @@ def load(rows):
 
 
 def summarise(conn):
-    print("\nTop 5 tenants by total sales")
-    for name, total in conn.execute(
-        """SELECT tenant_name, SUM(gross_sales) AS total
+    # Grouped by tenant_code, the lease-unit key. Grouping by the raw name
+    # split one unit across "STARBUCKS" / "Starbucks Coffee" and merged
+    # different units (e.g. Cellshop's three) into one line.
+    print("\nTop 5 tenants (lease units) by total sales")
+    for code, name, mall, total in conn.execute(
+        """SELECT tenant_code, tenant_name, mall, SUM(gross_sales) AS total
              FROM sales
-         GROUP BY tenant_name
+         GROUP BY tenant_code
          ORDER BY total DESC
             LIMIT 5"""
     ):
-        print(f"  {name:<28} {total:>18,.2f}")
+        print(f"  {code:<7} {name:<20} {mall:<16} {total:>18,.2f}")
 
     print("\nTotal sales by mall")
     for mall, total in conn.execute(
